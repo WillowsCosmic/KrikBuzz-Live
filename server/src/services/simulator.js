@@ -3,20 +3,63 @@ import { broadcastToMatch, getConnectedClientCount } from './wsHub.js';
 import { getBucketForRuns, scorePredictionBucket } from './cricketEngine.js';
 import { generateAIResponse } from './aiService.js';
 
-const BATTERS = ['Rohit Sharma', 'Virat Kohli', 'Suryakumar Yadav', 'Hardik Pandya', 'Rishabh Pant', 'Rinku Singh'];
+const BATTERS = [
+  'Rohit Sharma',
+  'Virat Kohli',
+  'Suryakumar Yadav',
+  'Hardik Pandya',
+  'Rishabh Pant',
+  'Rinku Singh',
+  'Axar Patel',
+];
+
 const BOWLERS = ['Pat Cummins', 'Mitchell Starc', 'Josh Hazlewood', 'Adam Zampa', 'Glenn Maxwell'];
 
 const OUTCOMES = [
   { runs: 0, isLegal: true, isWicket: false, extrasType: null },
+  { runs: 0, isLegal: true, isWicket: false, extrasType: null },
   { runs: 1, isLegal: true, isWicket: false, extrasType: null },
   { runs: 1, isLegal: true, isWicket: false, extrasType: null },
   { runs: 2, isLegal: true, isWicket: false, extrasType: null },
+  { runs: 2, isLegal: true, isWicket: false, extrasType: null },
   { runs: 4, isLegal: true, isWicket: false, extrasType: null },
+  { runs: 4, isLegal: true, isWicket: false, extrasType: null },
+  { runs: 6, isLegal: true, isWicket: false, extrasType: null },
   { runs: 6, isLegal: true, isWicket: false, extrasType: null },
   { runs: 1, isLegal: false, isWicket: false, extrasType: 'WD' },
   { runs: 1, isLegal: false, isWicket: false, extrasType: 'NB' },
   { runs: 0, isLegal: true, isWicket: true, extrasType: null, wicketType: 'caught' },
 ];
+
+function computeCreaseState(existingBalls) {
+  let striker = BATTERS[0];
+  let nonStriker = BATTERS[1];
+  let nextBatterIdx = 2;
+  let legalBalls = 0;
+
+  for (const b of existingBalls) {
+    if (b.is_wicket) {
+      striker = BATTERS[nextBatterIdx % BATTERS.length];
+      nextBatterIdx += 1;
+    } else {
+      // Swap ends on odd runs off the bat (or wide/no-ball odd runs)
+      const effectiveRuns = b.extras_type === 'WD' || b.extras_type === 'NB' ? b.runs - 1 : b.runs;
+      if (effectiveRuns % 2 === 1) {
+        [striker, nonStriker] = [nonStriker, striker];
+      }
+    }
+
+    if (b.is_legal) {
+      legalBalls += 1;
+      // Swap ends at the completion of every 6-ball over
+      if (legalBalls % 6 === 0) {
+        [striker, nonStriker] = [nonStriker, striker];
+      }
+    }
+  }
+
+  return { striker, nonStriker, legalBalls };
+}
 
 async function settleOverPredictions(matchId, innings, completedOverNum) {
   const { rows: overBalls } = await pool.query(
@@ -53,9 +96,11 @@ export async function emitNextBall(matchId = 'demo') {
     [matchId]
   );
 
-  // Reset demo match after 5 overs (30 legal balls) so it loops forever cleanly
-  const legalCount = existingBalls.filter((b) => b.is_legal).length;
-  if (matchId === 'demo' && legalCount >= 30) {
+  const wicketsLost = existingBalls.filter((b) => b.is_wicket).length;
+  const { striker, legalBalls } = computeCreaseState(existingBalls);
+
+  // Reset demo match after 5 overs (30 legal balls) or 6 wickets so it loops forever cleanly
+  if (matchId === 'demo' && (legalBalls >= 30 || wicketsLost >= 6)) {
     await pool.query(`DELETE FROM balls WHERE match_id = $1`, [matchId]);
     await pool.query(`DELETE FROM predictions WHERE match_id = $1`, [matchId]);
     broadcastToMatch(matchId, { type: 'match_reset', matchId });
@@ -63,11 +108,16 @@ export async function emitNextBall(matchId = 'demo') {
   }
 
   const nextSeq = existingBalls.length > 0 ? existingBalls[existingBalls.length - 1].seq + 1 : 1;
-  const overNum = Math.floor(legalCount / 6) + 1;
-  const ballInOver = (legalCount % 6) + 1;
-  const outcome = OUTCOMES[Math.floor(Math.random() * OUTCOMES.length)];
-  const batter = BATTERS[(nextSeq + overNum) % BATTERS.length];
+  const overNum = Math.floor(legalBalls / 6) + 1;
+  const ballInOver = (legalBalls % 6) + 1;
+    let outcome = OUTCOMES[Math.floor(Math.random() * OUTCOMES.length)];
+  const batter = striker;
   const bowler = BOWLERS[(overNum - 1) % BOWLERS.length];
+
+  if (batter === 'Rohit Sharma' && outcome.isWicket && overNum === 1) {
+    outcome = { runs: 4, isLegal: true, isWicket: false, extrasType: null };
+  }
+
 
   const fallbackText = outcome.isWicket
     ? `OUT! ${bowler} strikes, ${batter} departs!`
@@ -105,8 +155,10 @@ export async function emitNextBall(matchId = 'demo') {
     await settleOverPredictions(matchId, 1, overNum);
   }
 
-  // 3. Non-blocking AI commentary (only calls LLM if at least 1 fan is connected)
-  if (getConnectedClientCount(matchId) > 0) {
+  // 3. Non-blocking AI commentary on wickets, boundaries, and every 2nd ball to stay within free RPM limits
+  const shouldGenerateAI = outcome.isWicket || outcome.runs >= 4 || savedBall.seq % 2 === 0;;
+
+  if (getConnectedClientCount(matchId) > 0 && shouldGenerateAI) {
     generateAIResponse({
       fast: true,
       systemPrompt:
