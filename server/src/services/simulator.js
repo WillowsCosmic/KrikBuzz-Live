@@ -103,11 +103,28 @@ export async function emitNextBall(matchId = 'demo') {
 
   // Reset demo match after 5 overs (30 legal balls) or 6 wickets so it loops forever cleanly
   if (matchId === 'demo' && (legalBalls >= 30 || wicketsLost >= 6)) {
-    await pool.query(`DELETE FROM balls WHERE match_id = $1`, [matchId]);
-    await pool.query(`DELETE FROM predictions WHERE match_id = $1`, [matchId]);
-    broadcastToMatch(matchId, { type: 'match_reset', matchId });
-    return emitNextBall(matchId);
+  const totalRuns = existingBalls.reduce((s, b) => s + Number(b.runs || 0), 0);
+  const summary = await generateAIResponse({
+    systemPrompt:
+      'Summarize this completed cricket innings in exactly 3 short bullet points using ONLY the provided data. Never invent stats.',
+    userPrompt: JSON.stringify({
+      totalRuns,
+      wicketsLost,
+      overs: `${Math.floor(legalBalls / 6)}.${legalBalls % 6}`,
+      keyEvents: existingBalls
+        .filter((b) => b.is_wicket || b.runs >= 4)
+        .map((b) => `${b.over_num - 1}.${b.ball_in_over}: ${b.batter} - ${b.is_wicket ? 'WICKET' : b.runs + ' runs'}`),
+    }),
+  });
+  if (summary) {
+    broadcastToMatch(matchId, { type: 'innings_summary', summary });
   }
+  await pool.query(`DELETE FROM balls WHERE match_id = $1`, [matchId]);
+  await pool.query(`DELETE FROM predictions WHERE match_id = $1`, [matchId]);
+  broadcastToMatch(matchId, { type: 'match_reset', matchId });
+  return emitNextBall(matchId);
+}
+
 
   const nextSeq = existingBalls.length > 0 ? existingBalls[existingBalls.length - 1].seq + 1 : 1;
   const overNum = Math.floor(legalBalls / 6) + 1;

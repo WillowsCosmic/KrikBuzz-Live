@@ -48,11 +48,14 @@ export default function KrikbuzzLivePage() {
   const [desktopSideTab, setDesktopSideTab] = useState('predict');
   const [leaderboard, setLeaderboard] = useState([]);
   const [chatMessages, setChatMessages] = useState([]);
+  const [inningsSummary, setInningsSummary] = useState('');
+
 
   const lastSeqRef = useRef(0);
   const wsRef = useRef(null);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setToken(readStoredToken());
     setUser(readStoredUser());
   }, []);
@@ -93,11 +96,25 @@ export default function KrikbuzzLivePage() {
 
         if (!cancelled) await fetchLeaderboard();
       } catch (error) {
-        console.error('Initial load failed:', error);
+        console.warn('Network unavailable, loading cached offline scorecard:', error.message);
+        if (!cancelled) {
+          setWsStatus('offline');
+          try {
+            const cached = window.localStorage.getItem('kb_cached_balls');
+            if (cached) {
+              const parsed = JSON.parse(cached);
+              if (Array.isArray(parsed) && parsed.length > 0) {
+                setBalls(parsed);
+                lastSeqRef.current = parsed[parsed.length - 1].seq || 0;
+              }
+            }
+          } catch { }
+        }
       } finally {
         if (!cancelled) setLoadingMatch(false);
       }
     }
+
 
     loadInitial();
     return () => {
@@ -160,11 +177,14 @@ export default function KrikbuzzLivePage() {
             );
           } else if (message.type === 'over_settled') {
             fetchLeaderboard();
+          } else if (message.type === 'innings_summary' && message.summary) {
+            setInningsSummary(message.summary);
           } else if (message.type === 'match_reset') {
             lastSeqRef.current = 0;
             setBalls([]);
             fetchLeaderboard();
           }
+
         } catch (error) {
           console.error('Invalid WebSocket message:', error);
         }
@@ -172,7 +192,7 @@ export default function KrikbuzzLivePage() {
 
       socket.onclose = () => {
         if (!isMounted) return;
-        setWsStatus('reconnecting');
+        setWsStatus(typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'reconnecting');
         reconnectTimer = setTimeout(connectWS, 2000);
       };
 
@@ -188,6 +208,12 @@ export default function KrikbuzzLivePage() {
       wsRef.current = null;
     };
   }, [fetchLeaderboard]);
+  useEffect(() => {
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('/sw.js').catch(() => { });
+    }
+  }, []);
+
 
   const stats = computeFullMatchStats(balls, 1);
   const targetOver =
@@ -252,12 +278,19 @@ export default function KrikbuzzLivePage() {
         return <BallFeed balls={balls} darkMode={darkMode} />;
     }
   };
+  useEffect(() => {
+    if (balls.length > 0) {
+      try {
+        window.localStorage.setItem('kb_cached_balls', JSON.stringify(balls));
+      } catch { }
+    }
+  }, [balls]);
+
 
   return (
     <div
-      className={`min-h-screen transition-colors ${
-        darkMode ? 'bg-[#090D16] text-slate-100' : 'bg-[#F1F3F6] text-slate-900'
-      } overflow-x-clip w-full`}
+      className={`min-h-screen transition-colors ${darkMode ? 'bg-[#090D16] text-slate-100' : 'bg-[#F1F3F6] text-slate-900'
+        } overflow-x-clip w-full`}
     >
       <ScoreboardHeader
         matchInfo={matchInfo}
@@ -299,13 +332,51 @@ export default function KrikbuzzLivePage() {
         }}
       />
 
+      {/* G2: Dismissible AI Innings Summary Banner */}
+      {inningsSummary && (
+        <div className="w-full max-w-7xl mx-auto px-3 sm:px-6 pt-4">
+          <div
+            role="region"
+            aria-label="Innings AI Highlights"
+            className={`rounded-2xl border p-4 shadow-xs transition-colors ${darkMode
+              ? 'bg-linear-to-r from-[#0F172A] to-[#172554] border-blue-500/40 text-slate-100'
+              : 'bg-linear-to-r from-blue-50 to-sky-50 border-blue-200 text-slate-900'
+              }`}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="space-y-1.5">
+                <div className="flex items-center gap-2">
+                  <span className="px-2 py-0.5 rounded-full bg-blue-600 text-white text-[10px] font-extrabold uppercase tracking-wider">
+                    AI Innings Summary
+                  </span>
+                  <span className="text-xs font-bold text-blue-500">
+                    Previous Innings Highlights
+                  </span>
+                </div>
+                <div className="text-xs sm:text-sm leading-relaxed whitespace-pre-line">
+                  {inningsSummary}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setInningsSummary('')}
+                aria-label="Dismiss innings summary"
+                className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:bg-slate-500/15 shrink-0 text-xs font-bold"
+              >
+                ✕
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+
       {/* Mobile navigation */}
       <div
-        className={`lg:hidden sticky top-0 z-20 w-full min-w-0 overflow-hidden border-b px-3 py-2 ${
-          darkMode
-            ? 'bg-[#090D16]/95 border-slate-800'
-            : 'bg-white/95 border-slate-200'
-        }`}
+        className={`lg:hidden sticky top-0 z-20 w-full min-w-0 overflow-hidden border-b px-3 py-2 ${darkMode
+          ? 'bg-[#090D16]/95 border-slate-800'
+          : 'bg-white/95 border-slate-200'
+          }`}
       >
         <nav aria-label="Mobile match sections" className="flex w-full min-w-0 items-center justify-start gap-2 overflow-x-auto overscroll-x-contain no-scrollbar scroll-smooth">
           {mobilePills.map((pill) => {
@@ -316,15 +387,14 @@ export default function KrikbuzzLivePage() {
                 type="button"
                 onClick={() => setMobileTab(pill.id)}
                 aria-pressed={active}
-                className={`px-4 py-1.5 rounded-full text-xs font-bold border whitespace-nowrap transition ${
-                  active
-                    ? darkMode
-                      ? 'bg-sky-500/20 border-sky-400 text-sky-300'
-                      : 'bg-blue-50 border-blue-600 text-blue-700'
-                    : darkMode
-                      ? 'bg-slate-900 border-slate-700 text-slate-300 hover:border-slate-500'
-                      : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
-                }`}
+                className={`px-4 py-1.5 rounded-full text-xs font-bold border whitespace-nowrap transition ${active
+                  ? darkMode
+                    ? 'bg-sky-500/20 border-sky-400 text-sky-300'
+                    : 'bg-blue-50 border-blue-600 text-blue-700'
+                  : darkMode
+                    ? 'bg-slate-900 border-slate-700 text-slate-300 hover:border-slate-500'
+                    : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
+                  }`}
               >
                 {pill.label}
               </button>
@@ -350,13 +420,12 @@ export default function KrikbuzzLivePage() {
                       type="button"
                       onClick={() => setDesktopPrimaryTab(tab.id)}
                       aria-pressed={active}
-                      className={`px-4 py-2 rounded-full text-xs font-extrabold border transition ${
-                        active
-                          ? 'bg-blue-600 border-blue-600 text-white'
-                          : darkMode
-                            ? 'bg-[#111827] border-slate-800 text-slate-300 hover:border-slate-600'
-                            : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
-                      }`}
+                      className={`px-4 py-2 rounded-full text-xs font-extrabold border transition ${active
+                        ? 'bg-blue-600 border-blue-600 text-white'
+                        : darkMode
+                          ? 'bg-[#111827] border-slate-800 text-slate-300 hover:border-slate-600'
+                          : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                        }`}
                     >
                       {tab.label}
                     </button>
@@ -388,20 +457,18 @@ export default function KrikbuzzLivePage() {
               onRequireAuth={requireAuth}
             />
 
-            <div className={`grid grid-cols-2 p-1.5 rounded-2xl border text-xs font-extrabold ${
-              darkMode
-                ? 'bg-[#111827] border-slate-800'
-                : 'bg-white border-slate-200 shadow-xs'
-            }`}>
+            <div className={`grid grid-cols-2 p-1.5 rounded-2xl border text-xs font-extrabold ${darkMode
+              ? 'bg-[#111827] border-slate-800'
+              : 'bg-white border-slate-200 shadow-xs'
+              }`}>
               <button
                 type="button"
                 onClick={() => setDesktopSideTab('predict')}
                 aria-pressed={desktopSideTab === 'predict'}
-                className={`py-2.5 rounded-xl transition ${
-                  desktopSideTab === 'predict'
-                    ? 'bg-blue-600 text-white shadow-xs'
-                    : 'text-slate-400 hover:text-slate-600'
-                }`}
+                className={`py-2.5 rounded-xl transition ${desktopSideTab === 'predict'
+                  ? 'bg-blue-600 text-white shadow-xs'
+                  : 'text-slate-400 hover:text-slate-600'
+                  }`}
               >
                 Predictions &amp; Ranks
               </button>
@@ -409,11 +476,10 @@ export default function KrikbuzzLivePage() {
                 type="button"
                 onClick={() => setDesktopSideTab('chat')}
                 aria-pressed={desktopSideTab === 'chat'}
-                className={`py-2.5 rounded-xl transition ${
-                  desktopSideTab === 'chat'
-                    ? 'bg-blue-600 text-white shadow-xs'
-                    : 'text-slate-400 hover:text-slate-600'
-                }`}
+                className={`py-2.5 rounded-xl transition ${desktopSideTab === 'chat'
+                  ? 'bg-blue-600 text-white shadow-xs'
+                  : 'text-slate-400 hover:text-slate-600'
+                  }`}
               >
                 Fan Chat ({chatMessages.length})
               </button>
