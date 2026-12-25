@@ -1,11 +1,15 @@
-# Krikbuzz Live — Web Client
+# Krikbuzz Live — Backend Server
 
-Mobile-first & desktop broadcast Next.js frontend with auto-reconnecting WebSocket replay (`?since=<seq>`), live scorecard, over predictions, AI-moderated chat, Voice "Ask the Match", and offline PWA support.
+Express + native `ws` WebSocket API, Neon PostgreSQL persistence, Upstash Redis Pub/Sub scaling, and multi-provider AI gateway.
 
-## Environment Variables (`client/.env.local`)
-- `NEXT_PUBLIC_API_URL=http://localhost:5000`
-- `NEXT_PUBLIC_WS_URL=ws://localhost:5000/ws`
+## Environment Variables (`server/.env`)
+- `PORT=5000`
+- `JWT_SECRET` — Secret key for signing fan/admin JWTs
+- `DATABASE_URL` — PostgreSQL connection string
+- `REDIS_URL` — Redis TLS URL (`rediss://...`) for Pub/Sub & simulator leader lock
+- `GROQ_API_KEY` / `GEMINI_API_KEY` / `OPENROUTER_API_KEY` — LLM keys
 
 ## Commands
-- `npm run dev` — Start Next.js dev server on `http://localhost:3000`
-- `npm run build && npm start` — Build and run production server (for testing offline PWA caching)
+- `npm run dev` — Start development server with Nodemon
+- `npm start` — Start production server
+- `npm test` — Run automated REST contract & 50-client WebSocket load test
