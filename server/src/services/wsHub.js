@@ -1,21 +1,15 @@
 import { WebSocketServer } from 'ws';
 import { URL } from 'url';
+import Redis from 'ioredis';
 import { pool } from '../db/index.js';
 
-// Map<matchId, Set<WebSocket>>
 const rooms = new Map();
-
-// Map<matchId, Array<object>> temporary buffer per client during DB replay
 const replayBuffers = new Map();
 
-export function getConnectedClientCount(matchId) {
-  return rooms.get(matchId)?.size || 0;
-}
-
-export function broadcastToMatch(matchId, payload) {
+function localDeliverToMatch(matchId, payload) {
   const message = JSON.stringify(payload);
 
-  // 1. Push to any client currently mid-replay so they don't miss live events
+  // 1. Push to any client currently mid-replay on THIS server instance
   const activeBuffers = replayBuffers.get(matchId);
   if (activeBuffers) {
     for (const buf of activeBuffers) {
@@ -23,13 +17,54 @@ export function broadcastToMatch(matchId, payload) {
     }
   }
 
-  // 2. Push to all live clients in the room
+  // 2. Push to all live WebSocket clients connected to THIS server instance
   const clients = rooms.get(matchId);
   if (!clients) return;
   for (const ws of clients) {
     if (ws.readyState === 1) {
       ws.send(message);
     }
+  }
+}
+
+// Redis Pub/Sub clients for multi-instance WebSocket scaling (G1)
+export const pubClient = process.env.REDIS_URL
+  ? new Redis(process.env.REDIS_URL, { maxRetriesPerRequest: 3 })
+  : null;
+
+const subClient = process.env.REDIS_URL
+  ? new Redis(process.env.REDIS_URL, { maxRetriesPerRequest: 3 })
+  : null;
+
+if (subClient) {
+  subClient.psubscribe('krikbuzz:match:*', (err) => {
+    if (err) {
+      console.error('Redis psubscribe error:', err.message);
+    } else {
+      console.log('Redis Pub/Sub active on krikbuzz:match:*');
+    }
+  });
+
+  subClient.on('pmessage', (_pattern, channel, rawMessage) => {
+    const matchId = channel.replace('krikbuzz:match:', '');
+    try {
+      const payload = JSON.parse(rawMessage);
+      localDeliverToMatch(matchId, payload);
+    } catch (err) {
+      console.error('Invalid Redis pubsub message:', err.message);
+    }
+  });
+}
+
+export function getConnectedClientCount(matchId) {
+  return rooms.get(matchId)?.size || 0;
+}
+
+export function broadcastToMatch(matchId, payload) {
+  if (pubClient && pubClient.status === 'ready') {
+    pubClient.publish(`krikbuzz:match:${matchId}`, JSON.stringify(payload));
+  } else {
+    localDeliverToMatch(matchId, payload);
   }
 }
 
@@ -56,7 +91,6 @@ export function initWebSocketHub(httpServer) {
     if (!rooms.has(matchId)) rooms.set(matchId, new Set());
     if (!replayBuffers.has(matchId)) replayBuffers.set(matchId, new Set());
 
-    // Start buffering incoming live messages while querying DB for missed balls
     const liveBuffer = [];
     replayBuffers.get(matchId).add(liveBuffer);
 
@@ -76,7 +110,6 @@ export function initWebSocketHub(httpServer) {
         }
       }
 
-      // Flush any live events that arrived during the DB query without duplicates
       for (const bufferedMsg of liveBuffer) {
         if (bufferedMsg.type === 'ball' && bufferedMsg.seq <= lastSentSeq) continue;
         if (ws.readyState === 1) {
@@ -85,7 +118,6 @@ export function initWebSocketHub(httpServer) {
         }
       }
 
-      // Promote client to the live room
       rooms.get(matchId).add(ws);
     } catch (err) {
       console.error('WS replay error:', err);

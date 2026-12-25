@@ -1,7 +1,9 @@
 import { pool } from '../db/index.js';
-import { broadcastToMatch, getConnectedClientCount } from './wsHub.js';
+import { broadcastToMatch, getConnectedClientCount,pubClient } from './wsHub.js';
 import { getBucketForRuns, scorePredictionBucket } from './cricketEngine.js';
 import { generateAIResponse } from './aiService.js';
+import crypto from 'crypto';
+
 
 const BATTERS = [
   'Rohit Sharma',
@@ -181,10 +183,20 @@ export async function emitNextBall(matchId = 'demo') {
 
   return savedBall;
 }
+const INSTANCE_ID = crypto.randomUUID();
 
 export function startDemoSimulator() {
-  console.log('Starting always-live demo simulator (1 ball every 3s)...');
-  setInterval(() => {
-    emitNextBall('demo').catch((err) => console.error('Simulator tick error:', err.message));
+  console.log(`Starting always-live demo simulator (instance ${INSTANCE_ID.slice(0, 8)})...`);
+  setInterval(async () => {
+    try {
+      // Distributed Redis lock so multiple instances never emit duplicate balls
+      if (pubClient && pubClient.status === 'ready') {
+        const acquired = await pubClient.set('krikbuzz:lock:sim:demo', INSTANCE_ID, 'EX', 2, 'NX');
+        if (!acquired) return; // Another instance is leading this tick
+      }
+      await emitNextBall('demo');
+    } catch (err) {
+      console.error('Simulator tick error:', err.message);
+    }
   }, 3000);
 }
