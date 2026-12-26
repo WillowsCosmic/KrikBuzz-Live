@@ -154,13 +154,20 @@ async function runContractAndLoadTests() {
   await new Promise((r) => setTimeout(r, 1000)); // let replay finish
   assert.ok(seen[0].size > 0, 'since=0 must replay balls');
 
+    const adminLogin = await req('/api/auth/login', {
+    method: 'POST',
+    body: { email: 'admin@krikbuzz.live', password: 'Admin123!' },
+  });
+  assert.equal(adminLogin.status, 200, 'Admin login must succeed');
+
   const target = Math.max(...seen.flatMap((m) => [...m.keys()])) + 1;
   const triggeredAt = Date.now();
   const sim = await req('/api/matches/demo/simulate', {
     method: 'POST',
-    token: process.env.ADMIN_TOKEN,
+    token: adminLogin.data.token,
   });
   assert.ok(sim.status >= 200 && sim.status < 300, `Simulate failed: ${sim.status}`);
+
 
   while (!seen.every((m) => m.has(target))) {
     assert.ok(Date.now() - triggeredAt < 10000, `Not all clients got seq #${target}`);
