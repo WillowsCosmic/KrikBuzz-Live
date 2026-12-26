@@ -16,7 +16,7 @@ export default function BallFeed({ balls, darkMode }) {
       <div
         className={`rounded-2xl border p-10 text-center text-sm ${
           darkMode
-            ? 'bg-[#111827] border-slate-800 text-slate-400'
+            ? 'bg-[#22145a] border-slate-800 text-slate-400'
             : 'bg-white border-slate-200 text-slate-500'
         }`}
       >
@@ -38,7 +38,7 @@ export default function BallFeed({ balls, darkMode }) {
         return (
           <div key={b.seq} className="space-y-3">
             {isEndOfOver && (
-              <div className="bg-[#0B1F3A] text-white rounded-xl px-4 py-2.5 flex items-center justify-between text-xs shadow-xs">
+              <div className="bg-[#3b1f8f] text-white rounded-xl px-4 py-2.5 flex items-center justify-between text-xs shadow-xs">
                 <span className="font-extrabold uppercase tracking-wider text-sky-400">
                   End of Over {b.over_num}
                 </span>
@@ -51,7 +51,7 @@ export default function BallFeed({ balls, darkMode }) {
             <article
               className={`rounded-2xl border p-3.5 flex items-start gap-3.5 transition-colors ${
                 darkMode
-                  ? 'bg-[#111827] border-slate-800'
+                  ? 'bg-[#22145a] border-slate-800'
                   : 'bg-white border-slate-200 shadow-2xs'
               }`}
             >

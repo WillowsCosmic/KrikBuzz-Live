@@ -104,10 +104,11 @@ export async function generateAIResponse({ systemPrompt, userPrompt }) {
       });
       if (text) return text;
     } catch (err) {
-      if (err.status !== 429 && err.status !== 503) {
-        console.warn('OpenRouter unexpected error:', err.message);
+      if (err.status && err.status !== 429 && err.status !== 503) {
+        console.warn('Gemini unexpected HTTP error:', err.status);
       }
     }
+
   }
 
   return null;

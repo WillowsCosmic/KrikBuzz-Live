@@ -1,5 +1,8 @@
 
 'use client';
+import { GoSun } from "react-icons/go";
+import { FiMoon } from "react-icons/fi";
+
 
 function ordinal(n) {
   if (n === 1) return '1st';
@@ -43,7 +46,7 @@ export default function ScoreboardHeader({
   }
 
   const theme = darkMode
-    ? 'bg-[#0B1120] border-slate-800 text-slate-100'
+    ? 'bg-[#2b1770] border-slate-800 text-slate-100'
     : 'bg-white border-slate-200 text-slate-900 shadow-sm';
 
   const cardTheme = darkMode
@@ -59,12 +62,10 @@ export default function ScoreboardHeader({
 
         {/* Brand strip */}
 
-        <header className="bg-gradient-to-r from-[#0B1F3A] via-[#102A4C] to-[#0B1F3A] px-3.5 py-2.5 flex items-center justify-between text-white">
+        <header className="bg-gradient-to-r from-[#3b1f8f] via-[#4c28b0] to-[#3b1f8f] px-3.5 py-2.5 flex items-center justify-between text-white">
 
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 shrink-0 rounded-lg bg-gradient-to-br from-sky-400 to-blue-600 font-black text-xs flex items-center justify-center">
-              KB
-            </div>
+            <img src="/KrikbuzzIcon.png" alt="" className="w-8 h-8 shrink-0 rounded-lg object-contain" />
 
             <div className="min-w-0 leading-tight">
               <div className="text-sm font-black tracking-tight">
@@ -85,7 +86,7 @@ export default function ScoreboardHeader({
               aria-label="Toggle theme"
               className="w-8 h-8 rounded-full bg-white/10 border border-white/15 flex items-center justify-center text-xs"
             >
-              {darkMode ? '☀️' : '🌙'}
+              {darkMode ? <GoSun /> : <FiMoon />}
             </button>
 
             {user ? (
@@ -333,9 +334,7 @@ export default function ScoreboardHeader({
 
       <div className="flex items-center gap-2.5 min-w-0">
 
-        <div className="w-8 h-8 rounded-lg bg-blue-600 text-white font-black text-xs flex items-center justify-center">
-          KB
-        </div>
+        <img src="/KrikbuzzIcon.png" alt="" className="w-8 h-8 shrink-0 rounded-lg object-contain" />
 
         <div className="flex items-center gap-2 text-sm font-semibold min-w-0">
           <span className="font-extrabold text-blue-600">Krikbuzz Live</span>
@@ -356,7 +355,7 @@ export default function ScoreboardHeader({
               : 'border-slate-200 bg-slate-50'
             }`}
         >
-          {darkMode ? '☀️' : '🌙'}
+          {darkMode ? <GoSun /> : <FiMoon />}
         </button>
 
         {user ? (

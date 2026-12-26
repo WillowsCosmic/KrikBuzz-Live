@@ -51,8 +51,19 @@ router.post('/:id/chat', requireAuth, async (req, res) => {
     }
 
     // 2. AI Moderation check (HTTP 422 on abuse/hate/slurs/harassment)
+    
+    const BLOCKED_PATTERNS = [
+      /\b(idiot|moron|stupid|dumbass|asshole|bitch|bastard|fuck|shit|slut|whore|kill yourself|go die|die!)\b/i,
+    ];
+
+    function containsExplicitAbuse(text) {
+      return BLOCKED_PATTERNS.some((regex) => regex.test(text));
+    }
+    if (containsExplicitAbuse(text)) {
+      return res.status(422).json({ error: 'Message blocked by moderation due to abusive content' });
+    }
+
     const verdict = await generateAIResponse({
-      fast: true,
       systemPrompt:
         'You are a strict sports chat moderator. Reply ONLY with "SAFE" or "UNSAFE". Mark UNSAFE if the message contains hate speech, slurs, profanity, harassment, threats, or explicit abuse. Normal cricket banter (e.g., "bad shot", "bowling is trash today") is SAFE.',
       userPrompt: text,
@@ -77,6 +88,22 @@ router.post('/:id/chat', requireAuth, async (req, res) => {
     console.error(err);
     return res.status(500).json({ error: 'Failed to send chat message' });
   }
+});
+
+const REACTIONS = ['🔥', '👏', '😮', '❤️', '😢'];
+const lastReaction = new Map();
+
+router.post('/:id/react', requireAuth, (req, res) => {
+  const { emoji } = req.body;
+  if (!REACTIONS.includes(emoji)) return res.status(400).json({ error: 'Unknown reaction' });
+
+  if (Date.now() - (lastReaction.get(req.user.id) ?? 0) < 500) {
+    return res.status(429).json({ error: 'Slow down' });
+  }
+  lastReaction.set(req.user.id, Date.now());
+
+  broadcastToMatch(req.params.id, { type: 'reaction', emoji });
+  res.status(204).end();
 });
 
 export default router;

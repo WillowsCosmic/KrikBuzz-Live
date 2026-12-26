@@ -1,5 +1,5 @@
 import { pool } from '../db/index.js';
-import { broadcastToMatch, getConnectedClientCount,pubClient } from './wsHub.js';
+import { broadcastToMatch, getConnectedClientCount, pubClient } from './wsHub.js';
 import { getBucketForRuns, scorePredictionBucket } from './cricketEngine.js';
 import { generateAIResponse } from './aiService.js';
 import crypto from 'crypto';
@@ -91,6 +91,47 @@ async function settleOverPredictions(matchId, innings, completedOverNum) {
     });
   }
 }
+function buildDynamicCommentary({ bowler, batter, runs, extrasType, isWicket, overNum, ballInOver }) {
+  const ballTag = `${overNum - 1}.${ballInOver}`;
+  if (isWicket) {
+    const lines = [
+      `OUT! ${bowler} strikes on ${ballTag} — ${batter} holes out in the deep!`,
+      `WICKET! ${bowler} gets the breakthrough! ${batter} has to walk back.`,
+      `GOT HIM! Sharp catch off ${bowler} and ${batter}'s stay at the crease ends.`,
+    ];
+    return lines[(overNum + ballInOver) % lines.length];
+  }
+  if (extrasType === 'WD') {
+    return `Wide ball signaled against ${bowler}, ${runs} extra added to the total.`;
+  }
+  if (extrasType === 'NB') {
+    return `No-ball! ${bowler} oversteps on ${ballTag}, ${runs} run${runs === 1 ? '' : 's'} to the batting side.`;
+  }
+  if (runs === 6) {
+    const lines = [
+      `MAXIMUM! ${batter} launches ${bowler} high and handsome over the ropes for SIX!`,
+      `HUGE SIX! Clean strike from ${batter} off ${bowler} on ${ballTag}!`,
+      `INTO THE STANDS! ${batter} deposits ${bowler} all the way for 6 runs!`,
+    ];
+    return lines[(overNum + ballInOver) % lines.length];
+  }
+  if (runs === 4) {
+    const lines = [
+      `FOUR! Cracked through the covers by ${batter} off ${bowler}!`,
+      `BOUNDARY! ${batter} finds the gap with precision against ${bowler} on ${ballTag}.`,
+      `SHOT! ${batter} punishes ${bowler} to the fence for 4 runs!`,
+    ];
+    return lines[(overNum + ballInOver) % lines.length];
+  }
+  if (runs === 2) {
+    return `Good running between the wickets! ${batter} works ${bowler} into the gap for 2 runs.`;
+  }
+  if (runs === 1) {
+    return `${batter} rotates the strike neatly off ${bowler} for a single on ${ballTag}.`;
+  }
+  return `Dot ball! Tight line from ${bowler} keeps ${batter} quiet on ${ballTag}.`;
+}
+
 
 export async function emitNextBall(matchId = 'demo') {
   const { rows: existingBalls } = await pool.query(
@@ -103,33 +144,32 @@ export async function emitNextBall(matchId = 'demo') {
 
   // Reset demo match after 5 overs (30 legal balls) or 6 wickets so it loops forever cleanly
   if (matchId === 'demo' && (legalBalls >= 30 || wicketsLost >= 6)) {
-  const totalRuns = existingBalls.reduce((s, b) => s + Number(b.runs || 0), 0);
-  const summary = await generateAIResponse({
-    systemPrompt:
-      'Summarize this completed cricket innings in exactly 3 short bullet points using ONLY the provided data. Never invent stats.',
-    userPrompt: JSON.stringify({
-      totalRuns,
-      wicketsLost,
-      overs: `${Math.floor(legalBalls / 6)}.${legalBalls % 6}`,
-      keyEvents: existingBalls
-        .filter((b) => b.is_wicket || b.runs >= 4)
-        .map((b) => `${b.over_num - 1}.${b.ball_in_over}: ${b.batter} - ${b.is_wicket ? 'WICKET' : b.runs + ' runs'}`),
-    }),
-  });
-  if (summary) {
-    broadcastToMatch(matchId, { type: 'innings_summary', summary });
+    const totalRuns = existingBalls.reduce((s, b) => s + Number(b.runs || 0), 0);
+    generateAIResponse({
+      systemPrompt:
+        'Summarize this completed cricket innings in exactly 3 short bullet points using ONLY the provided data. Never invent stats.',
+      userPrompt: JSON.stringify({
+        totalRuns,
+        wicketsLost,
+        overs: `${Math.floor(legalBalls / 6)}.${legalBalls % 6}`,
+        keyEvents: existingBalls
+          .filter((b) => b.is_wicket || b.runs >= 4)
+          .map((b) => `${b.over_num - 1}.${b.ball_in_over}: ${b.batter} - ${b.is_wicket ? 'WICKET' : b.runs + ' runs'}`),
+      }),
+    }).then((summary) => {
+      if (summary) broadcastToMatch(matchId, { type: 'innings_summary', summary });
+    });
+    await pool.query(`DELETE FROM balls WHERE match_id = $1`, [matchId]);
+    await pool.query(`DELETE FROM predictions WHERE match_id = $1`, [matchId]);
+    broadcastToMatch(matchId, { type: 'match_reset', matchId });
+    return emitNextBall(matchId);
   }
-  await pool.query(`DELETE FROM balls WHERE match_id = $1`, [matchId]);
-  await pool.query(`DELETE FROM predictions WHERE match_id = $1`, [matchId]);
-  broadcastToMatch(matchId, { type: 'match_reset', matchId });
-  return emitNextBall(matchId);
-}
 
 
   const nextSeq = existingBalls.length > 0 ? existingBalls[existingBalls.length - 1].seq + 1 : 1;
   const overNum = Math.floor(legalBalls / 6) + 1;
   const ballInOver = (legalBalls % 6) + 1;
-    let outcome = OUTCOMES[Math.floor(Math.random() * OUTCOMES.length)];
+  let outcome = OUTCOMES[Math.floor(Math.random() * OUTCOMES.length)];
   const batter = striker;
   const bowler = BOWLERS[(overNum - 1) % BOWLERS.length];
 
@@ -138,11 +178,12 @@ export async function emitNextBall(matchId = 'demo') {
   }
 
 
-  const fallbackText = outcome.isWicket
-    ? `OUT! ${bowler} strikes, ${batter} departs!`
-    : outcome.extrasType
-    ? `${outcome.extrasType} called by the umpire, ${outcome.runs} extra run.`
-    : `${bowler} to ${batter}, ${outcome.runs} run${outcome.runs === 1 ? '' : 's'}.`;
+  const fallbackText = buildDynamicCommentary({
+    bowler, batter, overNum, ballInOver,
+    runs: outcome.runs,
+    extrasType: outcome.extrasType,
+    isWicket: outcome.isWicket,
+  });
 
   const { rows } = await pool.query(
     `INSERT INTO balls (match_id, seq, innings, over_num, ball_in_over, is_legal, runs, extras_type, is_wicket, wicket_type, batter, bowler, commentary)
@@ -203,17 +244,21 @@ export async function emitNextBall(matchId = 'demo') {
 const INSTANCE_ID = crypto.randomUUID();
 
 export function startDemoSimulator() {
+  let busy = false;
   console.log(`Starting always-live demo simulator (instance ${INSTANCE_ID.slice(0, 8)})...`);
   setInterval(async () => {
+    if (busy) return;
+    busy = true;
     try {
-      // Distributed Redis lock so multiple instances never emit duplicate balls
       if (pubClient && pubClient.status === 'ready') {
-        const acquired = await pubClient.set('krikbuzz:lock:sim:demo', INSTANCE_ID, 'EX', 2, 'NX');
-        if (!acquired) return; // Another instance is leading this tick
+        const acquired = await pubClient.set('krikbuzz:lock:sim:demo', INSTANCE_ID, 'PX', 2900, 'NX');
+        if (!acquired) return;
       }
       await emitNextBall('demo');
     } catch (err) {
       console.error('Simulator tick error:', err.message);
+    } finally {
+      busy = false;
     }
   }, 3000);
 }

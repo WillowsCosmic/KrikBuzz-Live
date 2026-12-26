@@ -47,7 +47,7 @@ export default function AuthModal({ isOpen, onClose, apiUrl, darkMode, onAuthSuc
       <div
         className={`w-full max-w-md rounded-2xl border p-6 shadow-2xl transition-colors ${
           darkMode
-            ? 'bg-[#111827] border-slate-800 text-white'
+            ? 'bg-[#22145a] border-slate-800 text-white'
             : 'bg-white border-slate-200 text-slate-900'
         }`}
       >

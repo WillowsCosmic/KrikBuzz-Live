@@ -42,7 +42,7 @@ export default function PredictTab({
   }
 
   const cardClass = darkMode
-    ? 'bg-[#111827] border-slate-800 text-white'
+    ? 'bg-[#22145a] border-slate-800 text-white'
     : 'bg-white border-slate-200 text-slate-900 shadow-2xs';
 
   return (
@@ -61,13 +61,12 @@ export default function PredictTab({
               key={bucket}
               type="button"
               onClick={() => setSelectedBucket(bucket)}
-              className={`py-2.5 rounded-xl text-xs sm:text-sm font-bold border transition ${
-                selectedBucket === bucket
+              className={`py-2.5 rounded-xl text-xs sm:text-sm font-bold border transition ${selectedBucket === bucket
                   ? 'bg-sky-600 border-sky-500 text-white shadow-xs'
                   : darkMode
-                  ? 'bg-slate-900 border-slate-700 text-slate-300 hover:border-slate-500'
-                  : 'bg-slate-50 border-slate-200 text-slate-700 hover:border-slate-400'
-              }`}
+                    ? 'bg-slate-900 border-slate-700 text-slate-300 hover:border-slate-500'
+                    : 'bg-slate-50 border-slate-200 text-slate-700 hover:border-slate-400'
+                }`}
             >
               {bucket} runs
             </button>
@@ -76,7 +75,8 @@ export default function PredictTab({
 
         <button
           type="submit"
-          className="w-full py-2.5 rounded-xl bg-[#0B1F3A] hover:bg-sky-700 text-white text-xs sm:text-sm font-bold transition"
+          disabled={targetOver > 5}
+          className="w-full py-2.5 rounded-xl bg-[#0B1F3A] hover:bg-sky-700 disabled:opacity-50 text-white text-xs sm:text-sm font-bold transition"
         >
           {token ? `Lock In Over ${targetOver} Prediction` : 'Sign In to Predict'}
         </button>

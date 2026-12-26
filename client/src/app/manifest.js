@@ -5,8 +5,8 @@ export default function manifest() {
     description: 'Real-time cricket match centre with ball-by-ball replay, predictions & AI commentary.',
     start_url: '/',
     display: 'standalone',
-    background_color: '#090D16',
-    theme_color: '#0B1F3A',
+    background_color: '#14093a',
+    theme_color: '#3b1f8f',
     icons: [
       {
         src: '/favicon.ico',

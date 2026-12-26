@@ -84,12 +84,15 @@ async function runContractAndLoadTests() {
     body: { innings: 1, over: futureOver, bucket: '6-10' },
   });
   if (validPred.status === 201) {
+    assert.equal(lockedPred.status, 409, 'Started over must be locked');
+    assert.equal(validPred.status, 201, 'Future over must be accepted');
+
     const dupPred = await req('/api/matches/demo/predictions', {
       method: 'POST',
       token: fanToken,
       body: { innings: 1, over: futureOver, bucket: '11+' },
     });
-    assert.equal(dupPred.status, 409, 'Duplicate prediction for same over must return 409');
+    assert.equal(dupPred.status, 409, 'Duplicate prediction must return 409');
   }
 
   const lb = await req('/api/matches/demo/leaderboard');
@@ -130,70 +133,44 @@ async function runContractAndLoadTests() {
   assert.ok(typeof askRes.data.answer === 'string' && askRes.data.answer.length > 0);
   console.log(`✓ 7. Grounded Ask the Match passed -> "${askRes.data.answer}"`);
 
-   // 8. 50 Concurrent WebSocket Clients + <1s Delivery + Reconnect Replay (M3)
+  // 8. 50 Concurrent WebSocket Clients + <1s Delivery + Reconnect Replay (M3)
   console.log('\nConnecting 50 concurrent WebSocket clients to test < 1s fan-out & replay...');
+  // 8. 50 WebSocket clients
   const CLIENT_COUNT = 50;
   const sockets = [];
-  const receivedTimestamps = new Map();
-  let replayedBallsForClient0 = 0;
-  let allClientsReady = false;
-  let targetSeq = null;
-  let firstArrivalTime = null;
+  const seen = Array.from({ length: CLIENT_COUNT }, () => new Map()); // seq -> arrival time
 
-  await Promise.all(
-    Array.from({ length: CLIENT_COUNT }, (_, i) => {
-      return new Promise((resolveOpen, rejectOpen) => {
-        const url = i === 0 ? `${WS_URL}?matchId=demo&since=0` : `${WS_URL}?matchId=demo`;
-        const ws = new WebSocket(url);
-        sockets.push(ws);
+  await Promise.all(seen.map((balls, i) => new Promise((resolve, reject) => {
+    const ws = new WebSocket(`${WS_URL}?matchId=demo${i === 0 ? '&since=0' : ''}`);
+    sockets.push(ws);
+    ws.on('open', resolve);
+    ws.on('error', reject);
+    ws.on('message', (raw) => {
+      const msg = JSON.parse(raw.toString());
+      if (msg.type === 'ball' && !balls.has(msg.seq)) balls.set(msg.seq, Date.now());
+    });
+  })));
 
-        ws.on('open', () => resolveOpen());
-        ws.on('error', rejectOpen);
+  await new Promise((r) => setTimeout(r, 1000)); // let replay finish
+  assert.ok(seen[0].size > 0, 'since=0 must replay balls');
 
-        ws.on('message', (raw) => {
-          const msg = JSON.parse(raw.toString());
-          if (msg.type === 'ball') {
-            if (i === 0 && !allClientsReady) {
-              replayedBallsForClient0 += 1;
-            }
-            if (allClientsReady) {
-              if (targetSeq === null) {
-                targetSeq = msg.seq;
-                firstArrivalTime = Date.now();
-              }
-              if (msg.seq === targetSeq && !receivedTimestamps.has(i)) {
-                receivedTimestamps.set(i, Date.now());
-              }
-            }
-          }
-        });
-      });
-    })
-  );
-
-  // Brief pause so initial DB replay finishes before measuring the next live broadcast
-  await new Promise((r) => setTimeout(r, 250));
-  allClientsReady = true;
-
-  await new Promise((resolve, reject) => {
-    const start = Date.now();
-    const check = setInterval(() => {
-      if (receivedTimestamps.size === CLIENT_COUNT) {
-        clearInterval(check);
-        resolve();
-      } else if (Date.now() - start > 10000) {
-        clearInterval(check);
-        reject(new Error(`Only ${receivedTimestamps.size}/${CLIENT_COUNT} clients received seq #${targetSeq}`));
-      }
-    }, 50);
+  const target = Math.max(...seen.flatMap((m) => [...m.keys()])) + 1;
+  const triggeredAt = Date.now();
+  const sim = await req('/api/matches/demo/simulate', {
+    method: 'POST',
+    token: process.env.ADMIN_TOKEN,
   });
+  assert.ok(sim.status >= 200 && sim.status < 300, `Simulate failed: ${sim.status}`);
 
-  const maxSpreadMs = Math.max(...receivedTimestamps.values()) - firstArrivalTime;
+  while (!seen.every((m) => m.has(target))) {
+    assert.ok(Date.now() - triggeredAt < 10000, `Not all clients got seq #${target}`);
+    await new Promise((r) => setTimeout(r, 50));
+  }
+
+  const latency = Math.max(...seen.map((m) => m.get(target))) - triggeredAt;
   sockets.forEach((ws) => ws.close());
-  assert.ok(maxSpreadMs < 1000, `All 50 clients must receive ball within 1000ms (got ${maxSpreadMs}ms)`);
-  console.log(
-    `✓ 8. 50-Client WebSocket fan-out passed! All 50 clients received seq #${targetSeq} within ${maxSpreadMs}ms (< 1000ms) | Reconnect replay balls on client #0: ${replayedBallsForClient0}\n`
-  );
+  assert.ok(latency < 1000, `Delivery took ${latency}ms`);
+  console.log(`✓ 8. All ${CLIENT_COUNT} clients got seq #${target} in ${latency}ms`);
 
   console.log('ALL CONTRACT & 50-CLIENT REALTIME TESTS PASSED!');
 

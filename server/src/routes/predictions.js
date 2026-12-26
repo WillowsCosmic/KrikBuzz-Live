@@ -12,8 +12,9 @@ router.post('/:id/predictions', requireAuth, async (req, res) => {
     const matchId = req.params.id;
     const { innings = 1, over, bucket } = req.body;
 
-    if (!Number.isInteger(over) || over < 1 || !VALID_BUCKETS.includes(bucket)) {
-      return res.status(400).json({ error: 'Valid innings, over (>=1), and bucket (0-5, 6-10, 11+) required' });
+    if (innings !== 1 || !Number.isInteger(over) || over < 1 || over > 5 ||
+      !VALID_BUCKETS.includes(bucket)) {
+      return res.status(400).json({ error: 'Valid innings (1), over (1-5) and bucket (0-5, 6-10, 11+) required' });
     }
 
     const { rows: balls } = await pool.query(
@@ -22,8 +23,7 @@ router.post('/:id/predictions', requireAuth, async (req, res) => {
     );
     const scorecard = computeScorecard(balls, innings);
 
-    // Lock check: if legalBalls == 0, over 1 hasn't started yet (allowed).
-    // Once ball 1 of over N is bowled, over N is locked; fans must predict over N+1 or later.
+
     const overAlreadyStarted = balls.some((b) => b.innings === innings && b.over_num >= over);
     if (overAlreadyStarted || over < scorecard.currentOverNumber) {
       return res.status(409).json({ error: `Over ${over} has already started and is locked` });

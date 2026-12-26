@@ -1,6 +1,8 @@
 'use client';
 
 import { useState } from 'react';
+import { CiMicrophoneOn } from "react-icons/ci";
+import { FaMicrophone } from "react-icons/fa";
 
 export default function AskMatchTab({ apiUrl, token, darkMode, onRequireAuth }) {
   const [question, setQuestion] = useState('');
@@ -60,7 +62,7 @@ export default function AskMatchTab({ apiUrl, token, darkMode, onRequireAuth }) 
     <div
       className={`p-4 rounded-2xl border space-y-3.5 ${
         darkMode
-          ? 'bg-[#111827] border-slate-800 text-white'
+          ? 'bg-[#22145a] border-slate-800 text-white'
           : 'bg-white border-slate-200 text-slate-900 shadow-2xs'
       }`}
     >
@@ -97,7 +99,7 @@ export default function AskMatchTab({ apiUrl, token, darkMode, onRequireAuth }) 
               : 'bg-slate-50 border-slate-300 text-sky-600 hover:bg-slate-100'
           }`}
         >
-          {isListening ? '🎙️...' : '🎙️'}
+          {isListening ? <FaMicrophone /> : <CiMicrophoneOn />}
         </button>
         <button
           type="submit"

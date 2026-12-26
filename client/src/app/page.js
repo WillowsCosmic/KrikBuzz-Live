@@ -175,6 +175,8 @@ export default function KrikbuzzLivePage() {
                 ? previous
                 : [...previous, message.message]
             );
+          } else if (message.type === 'reaction') {
+            window.dispatchEvent(new CustomEvent('kb-reaction', { detail: message.emoji }));
           } else if (message.type === 'over_settled') {
             fetchLeaderboard();
           } else if (message.type === 'innings_summary' && message.summary) {
@@ -289,7 +291,7 @@ export default function KrikbuzzLivePage() {
 
   return (
     <div
-      className={`min-h-screen transition-colors ${darkMode ? 'bg-[#090D16] text-slate-100' : 'bg-[#F1F3F6] text-slate-900'
+      className={`min-h-screen transition-colors ${darkMode ? 'bg-[#14093a] text-slate-100' : 'bg-[#f5f3ff] text-slate-900'
         } overflow-x-clip w-full`}
     >
       <ScoreboardHeader
@@ -339,7 +341,7 @@ export default function KrikbuzzLivePage() {
             role="region"
             aria-label="Innings AI Highlights"
             className={`rounded-2xl border p-4 shadow-xs transition-colors ${darkMode
-              ? 'bg-linear-to-r from-[#0F172A] to-[#172554] border-blue-500/40 text-slate-100'
+              ? 'bg-linear-to-r from-[#22145a] to-[#3b1f8f] border-blue-500/40 text-slate-100'
               : 'bg-linear-to-r from-blue-50 to-sky-50 border-blue-200 text-slate-900'
               }`}
           >
@@ -374,7 +376,7 @@ export default function KrikbuzzLivePage() {
       {/* Mobile navigation */}
       <div
         className={`lg:hidden sticky top-0 z-20 w-full min-w-0 overflow-hidden border-b px-3 py-2 ${darkMode
-          ? 'bg-[#090D16]/95 border-slate-800'
+          ? 'bg-[#14093a]/95 border-slate-800'
           : 'bg-white/95 border-slate-200'
           }`}
       >
@@ -423,7 +425,7 @@ export default function KrikbuzzLivePage() {
                       className={`px-4 py-2 rounded-full text-xs font-extrabold border transition ${active
                         ? 'bg-blue-600 border-blue-600 text-white'
                         : darkMode
-                          ? 'bg-[#111827] border-slate-800 text-slate-300 hover:border-slate-600'
+                          ? 'bg-[#22145a] border-slate-800 text-slate-300 hover:border-slate-600'
                           : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
                         }`}
                     >
@@ -458,7 +460,7 @@ export default function KrikbuzzLivePage() {
             />
 
             <div className={`grid grid-cols-2 p-1.5 rounded-2xl border text-xs font-extrabold ${darkMode
-              ? 'bg-[#111827] border-slate-800'
+              ? 'bg-[#22145a] border-slate-800'
               : 'bg-white border-slate-200 shadow-xs'
               }`}>
               <button

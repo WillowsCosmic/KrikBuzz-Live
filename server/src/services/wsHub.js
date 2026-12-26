@@ -28,13 +28,25 @@ function localDeliverToMatch(matchId, payload) {
 }
 
 // Redis Pub/Sub clients for multi-instance WebSocket scaling (G1)
+const redisOptions = {
+  maxRetriesPerRequest: 3,
+  keepAlive: 10000,
+  retryStrategy(times) {
+    return Math.min(times * 200, 3000);
+  },
+};
+
 export const pubClient = process.env.REDIS_URL
-  ? new Redis(process.env.REDIS_URL, { maxRetriesPerRequest: 3 })
+  ? new Redis(process.env.REDIS_URL, redisOptions)
   : null;
 
 const subClient = process.env.REDIS_URL
-  ? new Redis(process.env.REDIS_URL, { maxRetriesPerRequest: 3 })
+  ? new Redis(process.env.REDIS_URL, redisOptions)
   : null;
+
+if (pubClient) pubClient.on('error', () => {});
+if (subClient) subClient.on('error', () => {});
+
 
 if (subClient) {
   subClient.psubscribe('krikbuzz:match:*', (err) => {

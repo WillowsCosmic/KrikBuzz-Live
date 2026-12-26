@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 
 export default function ChatTab({ apiUrl, token, messages, darkMode, onRequireAuth }) {
   const [input, setInput] = useState('');
@@ -28,14 +28,32 @@ export default function ChatTab({ apiUrl, token, messages, darkMode, onRequireAu
       setError(err.message);
     }
   }
+  const [floating, setFloating] = useState([]);
+
+  useEffect(() => {
+    const onReaction = (e) => {
+      const item = { id: crypto.randomUUID(), emoji: e.detail, left: Math.random() * 60 };
+      setFloating((list) => [...list.slice(-30), item]);
+    };
+    window.addEventListener('kb-reaction', onReaction);
+    return () => window.removeEventListener('kb-reaction', onReaction);
+  }, []);
+
+  function react(emoji) {
+    if (!token) return onRequireAuth();
+    fetch(`${apiUrl}/api/matches/demo/react`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ emoji }),
+    }).catch(() => { });
+  }
 
   return (
     <div
-      className={`p-4 rounded-2xl border flex flex-col h-[420px] ${
-        darkMode
-          ? 'bg-[#111827] border-slate-800 text-white'
-          : 'bg-white border-slate-200 text-slate-900 shadow-2xs'
-      }`}
+      className={`p-4 rounded-2xl border flex flex-col h-[420px] ${darkMode
+        ? 'bg-[#22145a] border-slate-800 text-white'
+        : 'bg-white border-slate-200 text-slate-900 shadow-2xs'
+        }`}
     >
       <div className="flex items-center justify-between pb-2.5 mb-2.5 border-b border-slate-500/15">
         <h2 className="text-sm font-extrabold">Live Fan Chat</h2>
@@ -51,9 +69,8 @@ export default function ChatTab({ apiUrl, token, messages, darkMode, onRequireAu
           messages.map((m) => (
             <div
               key={m.id}
-              className={`px-3 py-2 rounded-xl text-xs sm:text-sm ${
-                darkMode ? 'bg-slate-900/90' : 'bg-slate-50'
-              }`}
+              className={`px-3 py-2 rounded-xl text-xs sm:text-sm ${darkMode ? 'bg-slate-900/90' : 'bg-slate-50'
+                }`}
             >
               <span className="font-bold text-sky-500 mr-1.5">{m.user_name}:</span>
               <span>{m.text}</span>
@@ -63,7 +80,28 @@ export default function ChatTab({ apiUrl, token, messages, darkMode, onRequireAu
       </div>
 
       {error && <p className="text-xs text-rose-500 mt-2">{error}</p>}
+      <div className="pointer-events-none absolute right-4 bottom-28 w-24 h-48">
+        {floating.map((f) => (
+          <span
+            key={f.id}
+            className="reaction absolute bottom-0 text-2xl"
+            style={{ left: `${f.left}%` }}
+            onAnimationEnd={() => setFloating((list) => list.filter((x) => x.id !== f.id))}
+          >
+            {f.emoji}
+          </span>
+        ))}
+      </div>
 
+      <div className="flex gap-2 mt-2">
+        {['🔥', '👏', '😮', '❤️', '😢'].map((emoji) => (
+          <button key={emoji} type="button" onClick={() => react(emoji)}
+            className="px-3 py-1 rounded-full bg-slate-500/15 hover:bg-slate-500/30 active:scale-90 transition">
+            {emoji}
+          </button>
+        ))}
+      </div>
+      
       <form onSubmit={handleSend} className="mt-3 flex gap-2">
         <input
           type="text"
@@ -71,11 +109,10 @@ export default function ChatTab({ apiUrl, token, messages, darkMode, onRequireAu
           aria-label="Chat message"
           value={input}
           onChange={(e) => setInput(e.target.value)}
-          className={`flex-1 rounded-xl border px-3 py-2 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-sky-500 ${
-            darkMode
-              ? 'bg-slate-900 border-slate-700 text-white'
-              : 'bg-slate-50 border-slate-300 text-slate-900'
-          }`}
+          className={`flex-1 rounded-xl border px-3 py-2 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-sky-500 ${darkMode
+            ? 'bg-slate-900 border-slate-700 text-white'
+            : 'bg-slate-50 border-slate-300 text-slate-900'
+            }`}
         />
         <button
           type="submit"

@@ -2,7 +2,7 @@
 
 export default function ScorecardTab({ stats, teamA = 'IND', teamB = 'AUS', darkMode }) {
   const cardClass = darkMode
-    ? 'bg-[#111827] border-slate-800 text-slate-100'
+    ? 'bg-[#22145a] border-slate-800 text-slate-100'
     : 'bg-white border-slate-200 text-slate-900 shadow-xs';
 
   const headerRowClass = darkMode
