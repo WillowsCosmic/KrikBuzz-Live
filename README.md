@@ -158,3 +158,37 @@ When a client reconnects with `/ws?matchId=demo&since=42`, a live delivery (`seq
   1. Place stateless WebSocket gateway nodes behind a Layer-4/Layer-7 load balancer (with sticky sessions or token auth) subscribed to Redis Pub/Sub channels per `matchId`.
   2. Cache recent `balls` (`seq` window) in Redis sorted sets (`ZADD match:demo:balls <seq> <json>`) so reconnect replays (`ZRANGEBYSCORE`) execute in sub-millisecond memory reads instead of hitting PostgreSQL for every reconnecting phone.
   3. Offload AI commentary and chat moderation to a dedicated worker queue (`BullMQ` / Redis Streams) with circuit breakers so external LLM latency never blocks WebSocket event loops.
+
+---
+
+## Test Logins
+
+| Role | Email | Password | Capabilities |
+| :--- | :--- | :--- | :--- |
+| **Admin** | `admin@krikbuzz.live` | `Admin123!` | All fan features + `POST /api/matches/:id/simulate` |
+| **Fan** | Sign up via UI or `POST /api/auth/signup` | Any password | Predictions, leaderboard, rate-limited chat, Ask AI |
+
+---
+
+## Feature Status
+
+| ID | Feature | Status | Notes |
+| :--- | :--- | :--- | :--- |
+| **M1** | Auth & Roles (`fan` / `admin`) | Complete | Server-side JWT & role middleware (`403` on fan `/simulate`) |
+| **M2** | Live Feed & Legal-Ball Scorecard | Complete | Sequenced `balls` (`seq`), legal overs, exact CRR, 3s `demo` loop |
+| **M3** | Realtime WebSocket & `?since=` Replay | Complete | Verified **3ms** fan-out across 50 clients + ordered replay |
+| **M4** | Over Predictions & Leaderboard | Complete | Over locking, DB unique constraint (`409`), `10` / `3` pt scoring |
+| **M5** | Moderated & Rate-Limited Fan Chat | Complete | 5 msgs/10s sliding window (`429`) + AI abuse block (`422`) |
+| **M6** | Grounded AI Commentary & Ask AI | Complete | Non-blocking ball commentary + SQL-grounded Q&A |
+| **M7** | Responsive & Accessible UI | Complete | Mobile + desktop broadcast grid, dark/light mode, ARIA live regions |
+| **G1** | Redis Pub/Sub Multi-Instance Scaling | Complete | Upstash Redis `PSUBSCRIBE` + distributed simulator lock |
+| **G2** | AI Innings Summary (3 Highlights) | Complete | Broadcasts 3-bullet summary at innings end |
+| **Bonus** | Voice "Ask the Match" & Offline PWA | Complete | Web Speech API voice mic input (`AskMatchTab.js`) + offline scorecard caching (`sw.js` + `localStorage`) |
+
+---
+
+## AI Usage Log
+
+* **Architecture & Scaffolding:** Used AI pair programming to design the modular Express + native `ws` replay buffer, PostgreSQL schema constraints, and Next.js broadcast UI components.
+* **Debugging & Optimization:** Used AI assistance to diagnose Groq per-model `429` RPM limits (resulting in the round-robin 3-model Groq + Gemini + OpenRouter waterfall), fix React 19 hydration/ref lint rules, and resolve a race condition in the 50-client WebSocket load test.
+* **Verification:** Every AI-generated module was manually reviewed, tested locally via `npm test` (`server/tests/contract.test.js`), and verified end-to-end across desktop, mobile, and offline PWA modes.

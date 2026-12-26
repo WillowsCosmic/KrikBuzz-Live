@@ -1,5 +1,7 @@
 import pg from 'pg';
 import dotenv from 'dotenv';
+import bcrypt from 'bcryptjs';
+
 dotenv.config();
 
 const { Pool } = pg;
@@ -78,6 +80,15 @@ export async function initDB() {
     VALUES ('demo', 'India vs Australia · T20 Thriller', 'IND', 'AUS', 'live', 1)
     ON CONFLICT (id) DO NOTHING;
   `);
+
+  const adminHash = await bcrypt.hash('Admin123!', 10);
+  await pool.query(
+    `INSERT INTO users (email, password_hash, name, role)
+     VALUES ('admin@krikbuzz.live', $1, 'Match Admin', 'admin')
+     ON CONFLICT (email) DO NOTHING;`,
+    [adminHash]
+  );
+
 
   console.log('Database tables initialized & demo match ready.');
 }
