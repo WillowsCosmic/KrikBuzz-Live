@@ -6,11 +6,15 @@
 
 ## Live Links & Demo Credentials
 
-* **Frontend (Vercel):** `<YOUR_VERCEL_URL>`
-* **Backend API & WebSocket (Render):** `<YOUR_RENDER_URL>` (`wss://<YOUR_RENDER_DOMAIN>/ws`)
+* **Frontend (Vercel):** `https://krik-buzz-live-indol.vercel.app/`
+* **Backend API & WebSocket (Render):** `https://krikbuzz-live-0bdc.onrender.com` (`wss://https://krikbuzz-live-0bdc.onrender.com/ws`)
 * **Always-Live Match ID:** `demo` (emits 1 delivery every 3 seconds, looping continuously)
 
 ---
+
+## Screenshot of the live demo
+<img width="1920" height="1080" alt="Screenshot from 2026-12-26 23-37-29" src="https://github.com/user-attachments/assets/2a07fd20-65a3-47fd-b7ba-b68a85721820" />
+
 
 ## Tech Stack
 
