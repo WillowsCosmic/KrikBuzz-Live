@@ -4,38 +4,34 @@
 
 ```text
 +-------------------------------------------------------------------+
-
 |                     Next.js Web Client (/client)                  |
 |  - Responsive Broadcast UI (Mobile + Desktop)                     |
 |  - Auto-Reconnect WS Client (?matchId=demo&since=<lastSeq>)       |
 |  - Offline PWA Service Worker (sw.js) + localStorage Cache        |
-|  - Web Speech API Voice Input + Wicket Push Notifications         |
+|  - Web Speech API Voice Input                                     |
 +---------------------------+---------------------------------------+
                             | HTTPS REST + WSS (/ws)
                             v
 +-------------------------------------------------------------------+
-
 |               Node.js + Express + Native `ws` (/server)           |
 |                                                                   |
 |  +-----------------------+    +--------------------------------+  |
 |  |   REST API Controllers|    |   Native WebSocket Hub (wsHub) |  |
 |  | - Auth (JWT + Roles)  |    | - Per-match rooms (Map<id,Set>)|  |
-|  | - Predictions & Ranks |    | - Race-free replayBuffers      |  |
+|  | - Predictions & Ranks |    | - Race-free replay buffers     |  |
 |  | - Chat (5/10s + AI)   |    +---------------+----------------+  |
 |  | - Grounded Ask AI     |                    |                   |
 |  +-----------+-----------+                    |                   |
 |              |                                |                   |
 |  +-----------v--------------------------------v----------------+  |
 |  |              Ball Simulator & Cricket Engine                |  |
-|  | - 3s demo loop + Redis distributed leader lock (SET NX EX)  |  |
+|  | - 3s demo loop + Redis distributed leader lock (SET NX PX)  |  |
 |  | - Legal-ball over math & over-bucket prediction settlement  |  |
 |  +-----------+--------------------------------+----------------+  |
 +--------------|--------------------------------|-------------------+
-
                |                                |
                v                                v
 +------------------------------+  +---------------------------------+
-
 |   Neon Serverless Postgres   |  |          Upstash Redis          |
 | - users, matches, balls      |  | - Pub/Sub (krikbuzz:match:*)    |
 | - predictions, chat_messages |  | - Distributed simulator lock    |
@@ -43,7 +39,6 @@
                |
                v
 +-------------------------------------------------------------------+
-
 |                   Multi-Provider AI Gateway                       |
 |  Groq (Round-Robin 3 Models) -> Google Gemini -> OpenRouter       |
 +-------------------------------------------------------------------+
@@ -65,13 +60,20 @@
 
 1. **Native `ws` vs. Socket.IO**
    * *Choice:* Native `ws` mounted directly onto Express's HTTP server at `/ws`.
-   * *Trade-off:* Slightly more manual room and heartbeat code, but zero protocol overhead, strict compliance with the raw WebSocket contract (`/ws?matchId=&since=`), and ~3ms fan-out latency across 50 concurrent clients.
+   * *Trade-off:* More manual room and connection handling, but minimal protocol overhead and direct compliance with the raw WebSocket contract (`/ws?matchId=&since=`). All 50 concurrent clients received a ball within 210 ms on the live deployment.
 2. **In-Memory Replay Buffer + Postgres Query vs. Full Event Streamer (Kafka)**
    * *Choice:* Temporary per-connection `liveBuffer` paired with `SELECT * FROM balls WHERE seq > $since ORDER BY seq ASC`.
-   * *Trade-off:* Eliminates the gap/duplicate race condition during reconnects without adding heavy infrastructure like Kafka. At 100k scale, recent balls would be cached in a Redis Sorted Set (`ZRANGEBYSCORE`) to offload Postgres reads.
-3. **Non-Blocking Async AI Commentary vs. Synchronous Generation**
-   * *Choice:* Persist delivery to Postgres and broadcast the `ball` WebSocket event immediately (`< 50ms`), then run LLM commentary asynchronously and emit a `commentary` patch event.
-   * *Trade-off:* Clients see a brief template line for ~300ms before the AI line patches in, guaranteeing that external LLM latency or `429` rate limits never delay the `< 1s` live scoreboard requirement.
+   * *Trade-off:* Closes the gap/duplicate race condition during reconnects without heavy infrastructure like Kafka. At 100k scale, recent balls would be cached in a Redis Sorted Set (`ZRANGEBYSCORE`) to offload Postgres reads.
+3. **Non-Blocking Per-Over AI Commentary vs. Synchronous Generation**
+   * *Choice:* Each ball is persisted and broadcast immediately with template commentary. After each over, one LLM call generates lines for its deliveries and patches them in with `commentary` events.
+   * *Trade-off:* AI lines arrive at the end of the over instead of with each ball. This saves quota, and LLM latency or `429` rate limits never delay the live score.
 4. **Deterministic Pre-Aggregation for "Ask the Match"**
-   * *Choice:* Compute exact batting runs, balls, strike rates, bowling figures, and last 5 deliveries in JavaScript before passing a compact JSON snapshot to the LLM.
-   * *Trade-off:* Prevents LLMs from miscalculating cricket arithmetic or hallucinating stats, while keeping prompt token counts small and fast.
+   * *Choice:* Compute batting and bowling figures and the last 5 deliveries in JavaScript. Common questions are answered directly in code. Other questions send this JSON snapshot to the LLM.
+   * *Trade-off:* Reduces the risk of miscalculated or invented stats, but open-ended questions still depend on the model following its instructions.
+
+---
+
+## 4. Known Limitations
+
+* AI features depend on free-tier quotas. When these run out, commentary stays on templates and common questions are still answered in code.
+* The demo match loops, and its balls, predictions and leaderboard reset after each innings.
