@@ -153,6 +153,23 @@ async function commentOver(matchId, overNum) {
   }
 }
 let lastSummaryAt = 0;
+function inningsFacts(balls) {
+  const bat = {};
+  for (const b of balls) {
+    const runs = b.extras_type === 'WD' ? 0 : b.extras_type === 'NB' ? b.runs - 1 : b.runs;
+    bat[b.batter] = (bat[b.batter] || 0) + runs;
+  }
+  const [name, runs] = Object.entries(bat).sort((a, b) => b[1] - a[1])[0];
+  const total = balls.reduce((s, b) => s + b.runs, 0);
+  const out = balls.filter((b) => b.is_wicket).map((b) => `${b.batter} (bowled by ${b.bowler})`);
+  const sixes = balls.filter((b) => b.runs === 6).length;
+
+  return [
+    `India scored ${total} for ${out.length}.`,
+    `${name} top scored with ${runs} runs.`,
+    out.length ? `Dismissed: ${out.join(', ')}. Sixes hit: ${sixes}.` : `No wickets fell. Sixes hit: ${sixes}.`,
+  ];
+}
 
 export async function emitNextBall(matchId = 'demo') {
   const { rows: existingBalls } = await pool.query(
@@ -170,16 +187,8 @@ export async function emitNextBall(matchId = 'demo') {
     if (wantSummary) lastSummaryAt = Date.now();
 
     (wantSummary ? generateAIResponse({
-      systemPrompt:
-        'Summarize this completed cricket innings in exactly 3 short bullet points using ONLY the provided data. Never invent stats.',
-      userPrompt: JSON.stringify({
-        totalRuns,
-        wicketsLost,
-        overs: `${Math.floor(legalBalls / 6)}.${legalBalls % 6}`,
-        keyEvents: existingBalls
-          .filter((b) => b.is_wicket || b.runs >= 4)
-          .map((b) => `${b.over_num - 1}.${b.ball_in_over}: ${b.batter} - ${b.is_wicket ? 'WICKET' : b.runs + ' runs'}`),
-      }),
+      systemPrompt: 'Rewrite these 3 facts as 3 short bullet points. Do not add, remove or infer any fact or number.',
+      userPrompt: JSON.stringify(inningsFacts(existingBalls)),
     }) : Promise.resolve(null)).then((summary) => {
       if (summary) broadcastToMatch(matchId, { type: 'innings_summary', summary });
     });
