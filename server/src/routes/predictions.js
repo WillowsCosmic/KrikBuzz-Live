@@ -12,9 +12,9 @@ router.post('/:id/predictions', requireAuth, async (req, res) => {
     const matchId = req.params.id;
     const { innings = 1, over, bucket } = req.body;
 
-    if (innings !== 1 || !Number.isInteger(over) || over < 1 || over > 5 ||
+    if (innings !== 1 || !Number.isInteger(over) || over < 1 || over > 20 ||
       !VALID_BUCKETS.includes(bucket)) {
-      return res.status(400).json({ error: 'Valid innings (1), over (1-5) and bucket (0-5, 6-10, 11+) required' });
+      return res.status(400).json({ error: 'Valid innings (1), over (1-20) and bucket (0-5, 6-10, 11+) required' });
     }
 
     const { rows: balls } = await pool.query(
