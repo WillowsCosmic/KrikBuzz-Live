@@ -132,6 +132,27 @@ function buildDynamicCommentary({ bowler, batter, runs, extrasType, isWicket, ov
   return `Dot ball! Tight line from ${bowler} keeps ${batter} quiet on ${ballTag}.`;
 }
 
+async function commentOver(matchId, overNum) {
+  const { rows } = await pool.query(
+    `SELECT seq, batter, bowler, runs, extras_type, is_wicket FROM balls
+     WHERE match_id = $1 AND over_num = $2 ORDER BY seq`, [matchId, overNum]);
+
+  const text = await generateAIResponse({
+    systemPrompt: 'For EACH ball, write one cricket commentary line (max 15 words) using ONLY its data. Reply only with lines formatted seq|commentary.',
+    userPrompt: JSON.stringify(rows),
+  });
+
+  for (const row of (text || '').split('\n')) {
+    const [seqText, line] = row.split('|');
+    const seq = Number(seqText);
+    if (!line || !rows.some((b) => b.seq === seq)) continue;
+    const res = await pool.query(
+      `UPDATE balls SET commentary = $1 WHERE match_id = $2 AND seq = $3`,
+      [line.trim(), matchId, seq]);
+    if (res.rowCount) broadcastToMatch(matchId, { type: 'commentary', seq, commentary: line.trim() });
+  }
+}
+let lastSummaryAt = 0;
 
 export async function emitNextBall(matchId = 'demo') {
   const { rows: existingBalls } = await pool.query(
@@ -145,7 +166,10 @@ export async function emitNextBall(matchId = 'demo') {
   // Reset demo match after 5 overs (30 legal balls) or 6 wickets so it loops forever cleanly
   if (matchId === 'demo' && (legalBalls >= 30 || wicketsLost >= 6)) {
     const totalRuns = existingBalls.reduce((s, b) => s + Number(b.runs || 0), 0);
-    generateAIResponse({
+    const wantSummary = getConnectedClientCount(matchId) > 0 && Date.now() - lastSummaryAt > 600_000;
+    if (wantSummary) lastSummaryAt = Date.now();
+
+    (wantSummary ? generateAIResponse({
       systemPrompt:
         'Summarize this completed cricket innings in exactly 3 short bullet points using ONLY the provided data. Never invent stats.',
       userPrompt: JSON.stringify({
@@ -156,7 +180,7 @@ export async function emitNextBall(matchId = 'demo') {
           .filter((b) => b.is_wicket || b.runs >= 4)
           .map((b) => `${b.over_num - 1}.${b.ball_in_over}: ${b.batter} - ${b.is_wicket ? 'WICKET' : b.runs + ' runs'}`),
       }),
-    }).then((summary) => {
+    }) : Promise.resolve(null)).then((summary) => {
       if (summary) broadcastToMatch(matchId, { type: 'innings_summary', summary });
     });
     await pool.query(`DELETE FROM balls WHERE match_id = $1`, [matchId]);
@@ -215,28 +239,9 @@ export async function emitNextBall(matchId = 'demo') {
     await settleOverPredictions(matchId, 1, overNum);
   }
 
-  // 3. Non-blocking AI commentary on wickets, boundaries, and every 2nd ball to stay within free RPM limits
-  const shouldGenerateAI = outcome.isWicket || outcome.runs >= 4 || savedBall.seq % 2 === 0;;
 
-  if (getConnectedClientCount(matchId) > 0 && shouldGenerateAI) {
-    generateAIResponse({
-      fast: true,
-      systemPrompt:
-        'You are an energetic cricket commentator. Write ONE short, punchy commentary sentence (max 18 words) using ONLY the provided ball data. Never invent stats or scores.',
-      userPrompt: JSON.stringify({
-        over: `${overNum - 1}.${ballInOver}`,
-        bowler,
-        batter,
-        runs: outcome.runs,
-        extras: outcome.extrasType,
-        wicket: outcome.isWicket,
-      }),
-    }).then(async (aiLine) => {
-      if (aiLine) {
-        await pool.query(`UPDATE balls SET commentary = $1 WHERE id = $2`, [aiLine, savedBall.id]);
-        broadcastToMatch(matchId, { type: 'commentary', seq: savedBall.seq, commentary: aiLine });
-      }
-    });
+  if (outcome.isLegal && ballInOver === 6 && getConnectedClientCount(matchId) > 0) {
+    commentOver(matchId, overNum).catch((e) => console.warn('Commentary:', e.message));
   }
 
   return savedBall;

@@ -6,6 +6,31 @@ import { generateAIResponse } from '../services/aiService.js';
 
 const router = express.Router();
 
+function quickAnswer(question, batting, bowling, sc) {
+  const q = question.toLowerCase().replace(/[?.!]/g, '').replace(/\s+/g, ' ').trim();
+
+  if (/^(who is |who's )?(the )?(top|highest|leading) (run )?scorer$|^who (has )?(scored )?(the )?most runs$/.test(q)) {
+    const top = Object.entries(batting).sort((a, b) => b[1].runs - a[1].runs)[0];
+    return top && `${top[0]} is the top scorer with ${top[1].runs} runs off ${top[1].balls} balls.`;
+  }
+
+  if (/^(who is |who's )?(the )?(best|top|leading) bowler$|^who (has )?(taken )?(the )?most wickets$/.test(q)) {
+    const best = Object.entries(bowling).sort(
+      (a, b) => b[1].wickets - a[1].wickets || a[1].runsConceded - b[1].runsConceded)[0];
+    return best && `${best[0]} leads with ${best[1].wickets} wicket(s) for ${best[1].runsConceded} runs.`;
+  }
+
+  if (/^how many wickets( have)?( fallen| are down)?$/.test(q)) {
+    return `${sc.wickets} wicket(s) have fallen.`;
+  }
+
+  if (/^(what is |what's )?(the )?(current )?(score|run rate)( and overs)?$/.test(q)) {
+    return `The score is ${sc.runs}/${sc.wickets} in ${sc.overs} overs (run rate ${sc.runRate}).`;
+  }
+
+  return null;
+}
+
 // POST /api/matches/:id/ask { question }
 router.post('/:id/ask', requireAuth, async (req, res) => {
   try {
@@ -51,6 +76,8 @@ router.post('/:id/ask', requireAuth, async (req, res) => {
       if (b.is_legal) bowling[b.bowler].legalBalls += 1;
       if (b.is_wicket) bowling[b.bowler].wickets += 1;
     }
+    const quick = quickAnswer(question, batting, bowling, scorecard);
+if (quick) return res.json({ answer: quick });
 
     const verifiedContext = {
       scorecard,
@@ -73,58 +100,11 @@ router.post('/:id/ask', requireAuth, async (req, res) => {
       userPrompt: `MATCH DATA:\n${JSON.stringify(verifiedContext)}\n\nQUESTION: ${question}`,
     });
 
-    // Deterministic grounded fallback if external LLMs are rate-limited
     if (!answer) {
-      const q = question.toLowerCase();
-
-      if (
-        q.includes('top scorer') ||
-        q.includes('most runs') ||
-        q.includes('highest run') ||
-        q.includes('leading run')
-      ) {
-        const sorted = Object.entries(batting).sort((a, b) => b[1].runs - a[1].runs);
-        if (sorted.length > 0) {
-          const [name, s] = sorted[0];
-          return res.json({
-            answer: `${name} is the top scorer with ${s.runs} runs off ${s.balls} balls (${s.fours} fours, ${s.sixes} sixes).`,
-          });
-        }
-      }
-
-      if (
-        q.includes('wicket') ||
-        q.includes('best bowler') ||
-        q.includes('top bowler') ||
-        q.includes('most wickets')
-      ) {
-        const sortedBowl = Object.entries(bowling).sort(
-          (a, b) => b[1].wickets - a[1].wickets || a[1].runsConceded - b[1].runsConceded
-        );
-        if (sortedBowl.length > 0) {
-          const [name, b] = sortedBowl[0];
-          const ov = `${Math.floor(b.legalBalls / 6)}.${b.legalBalls % 6}`;
-          return res.json({
-            answer: `${name} leads the bowling with ${b.wickets} wicket(s) for ${b.runsConceded} runs in ${ov} overs.`,
-          });
-        }
-      }
-
-      if (
-        q.includes('score') ||
-        q.includes('run rate') ||
-        q.includes('overs') ||
-        q.includes('total')
-      ) {
-        return res.json({
-          answer: `The current score is ${scorecard.runs}/${scorecard.wickets} in ${scorecard.overs} overs (CRR: ${scorecard.runRate}).`,
-        });
-      }
-
-      return res.json({
-        answer: 'I cannot answer that because that information is not available in the match data.',
-      });
-    }
+  return res.json({
+    answer: 'The AI is unavailable right now. Try asking about the score, top scorer or best bowler.',
+  });
+}
 
     return res.json({ answer });
   } catch (err) {

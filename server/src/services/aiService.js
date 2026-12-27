@@ -27,6 +27,7 @@ let modelIndex = 0;
 async function callOpenAICompatible({ url, apiKey, model, systemPrompt, userPrompt }) {
   const res = await fetch(url, {
     method: 'POST',
+    signal: AbortSignal.timeout(6000),
     headers: {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${apiKey}`,
@@ -38,7 +39,8 @@ async function callOpenAICompatible({ url, apiKey, model, systemPrompt, userProm
         { role: 'user', content: userPrompt },
       ],
       temperature: 0.3,
-      max_tokens: 120,
+      max_tokens: 700,
+      ...(model.includes('gpt-oss') && { reasoning_effort: 'low' }),
     }),
   });
 
@@ -50,13 +52,15 @@ async function callOpenAICompatible({ url, apiKey, model, systemPrompt, userProm
     throw err;
   }
   const data = await res.json();
-  return data.choices?.[0]?.message?.content?.trim() || null;
+    const text = data.choices?.[0]?.message?.content?.trim() || null;
+  console.log(`AI ${model} -> ${text ? 'OK' : 'EMPTY'}`);
+  return text;
 }
 
 export async function generateAIResponse({ systemPrompt, userPrompt }) {
   // 1. Primary: Rotate across 3 independent Groq English models
   if (process.env.GROQ_API_KEY) {
-    for (let attempt = 0; attempt < 2; attempt++) {
+    for (let attempt = 0; attempt < GROQ_MODELS.length; attempt++) {
       const model = GROQ_MODELS[modelIndex % GROQ_MODELS.length];
       modelIndex += 1;
       try {
