@@ -43,6 +43,8 @@ async function callOpenAICompatible({ url, apiKey, model, systemPrompt, userProm
   });
 
   if (!res.ok) {
+    const body = await res.text();
+    console.warn(`AI ${model} -> ${res.status}: ${body.slice(0, 300)}`);
     const err = new Error(`HTTP ${res.status}`);
     err.status = res.status;
     throw err;
