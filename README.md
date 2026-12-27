@@ -14,6 +14,8 @@
 
 ## Screenshot of the live demo
 <img width="1920" height="1080" alt="Screenshot from 2026-12-26 23-37-29" src="https://github.com/user-attachments/assets/2a07fd20-65a3-47fd-b7ba-b68a85721820" />
+<img width="1920" height="1080" alt="Screenshot from 2026-12-27 10-24-25" src="https://github.com/user-attachments/assets/7c07e6a6-010a-4a55-a84a-ce96230174d4" />
+
 
 ## Krikbuzz Live Contract & 50-Client WS Suite Tests
 <img width="1553" height="242" alt="Screenshot from 2026-12-27 10-13-07" src="https://github.com/user-attachments/assets/f6e9d8c1-324b-4e88-bc14-fec1e51c4413" />
